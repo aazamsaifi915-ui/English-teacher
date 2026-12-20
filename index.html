@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#09090b">
+<title>AI Video Generator</title>
+<style>
+:root{--bg:#09090b;--card:#151518;--line:#29292f;--text:#f7f7f8;--muted:#a7a7b0;--accent:#7c5cff}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(180deg,#09090b,#111116);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.wrap{max-width:760px;margin:auto;padding:20px 14px 50px}.brand{font-size:25px;font-weight:800;margin:8px 0 4px}.sub{color:var(--muted);font-size:14px;margin-bottom:18px}
+.card{background:rgba(21,21,24,.96);border:1px solid var(--line);border-radius:20px;padding:16px;margin:12px 0;box-shadow:0 12px 35px rgba(0,0,0,.18)}
+label{display:block;font-size:13px;font-weight:700;margin:0 0 8px}textarea,select,input[type=file]{width:100%;background:#0d0d10;color:var(--text);border:1px solid var(--line);border-radius:13px;padding:13px;font-size:15px}
+textarea{min-height:140px;resize:vertical;line-height:1.45}.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}.preview{margin-top:10px;width:100%;max-height:240px;object-fit:contain;border-radius:14px;background:#000;display:none}
+button{width:100%;border:0;border-radius:14px;padding:15px;font-size:16px;font-weight:800;background:var(--accent);color:#fff;cursor:pointer;margin-top:12px}button:disabled{opacity:.55;cursor:not-allowed}
+.status{font-size:14px;color:var(--muted);margin-top:10px;min-height:20px}.error{color:#ff8e8e}.success{color:#86efac}
+.video{width:100%;border-radius:16px;background:#000;margin-top:10px;display:none}.scene{margin-top:12px}.scene-title{font-size:13px;color:var(--muted);margin-bottom:6px}
+.download{display:block;text-align:center;text-decoration:none;background:#222228;color:#fff;padding:12px;border-radius:12px;margin-top:8px}
+.hint{font-size:12px;color:var(--muted);line-height:1.5;margin-top:8px}
+@media(max-width:520px){.row{grid-template-columns:1fr}.wrap{padding:14px 10px 40px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand">🎬 AI Video Generator</div>
+  <div class="sub">Prompt + character reference → realistic AI video</div>
+
+  <div class="card">
+    <label>Character Reference Image</label>
+    <input id="character" type="file" accept="image/*">
+    <img id="preview" class="preview" alt="Character preview">
+    <div class="hint">Use a clear character sheet/photo. The server compresses it before sending it to the video model.</div>
+  </div>
+
+  <div class="card">
+    <label>Video Prompt</label>
+    <textarea id="prompt" placeholder="Example: A realistic Indian tea stall comedy scene. Use the uploaded character consistently. 0-5s: wide shot... 5-10s: medium shot... 10-15s: close-up punchline... Natural acting, Hindi dialogue, realistic live action, no animation."></textarea>
+    <div class="row" style="margin-top:10px">
+      <div><label>Length</label><select id="seconds"><option value="15" selected>15 seconds</option><option value="10">10 seconds</option><option value="5">5 seconds</option></select></div>
+      <div><label>Aspect Ratio</label><select id="ratio"><option value="9:16" selected>9:16 Vertical</option><option value="16:9">16:9 Landscape</option></select></div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <div><label>Resolution</label><select id="resolution"><option value="720p" selected>720p</option><option value="480p">480p</option></select></div>
+      <div><label>Model</label><input value="Seedance 1 Lite" disabled></div>
+    </div>
+    <button id="generate">Generate Video</button>
+    <div id="status" class="status"></div>
+  </div>
+
+  <div id="results" class="card" style="display:none">
+    <label>Generated Scenes</label>
+    <div id="sceneList"></div>
+  </div>
+</div>
+
+<script>
+const character = document.getElementById("character");
+const preview = document.getElementById("preview");
+const prompt = document.getElementById("prompt");
+const seconds = document.getElementById("seconds");
+const ratio = document.getElementById("ratio");
+const resolution = document.getElementById("resolution");
+const generate = document.getElementById("generate");
+const statusEl = document.getElementById("status");
+const results = document.getElementById("results");
+const sceneList = document.getElementById("sceneList");
+
+character.addEventListener("change", () => {
+  const file = character.files[0];
+  if (!file) return;
+  preview.src = URL.createObjectURL(file);
+  preview.style.display = "block";
+});
+
+function setStatus(msg, cls="") {
+  statusEl.className = "status " + cls;
+  statusEl.textContent = msg;
+}
+
+generate.addEventListener("click", async () => {
+  const file = character.files[0];
+  if (!file) return setStatus("Please upload a character reference image.", "error");
+  if (!prompt.value.trim()) return setStatus("Please enter a video prompt.", "error");
+
+  generate.disabled = true;
+  results.style.display = "none";
+  sceneList.innerHTML = "";
+  setStatus("Starting AI generation… This can take a few minutes.");
+
+  const form = new FormData();
+  form.append("character", file);
+  form.append("prompt", prompt.value.trim());
+  form.append("seconds", seconds.value);
+  form.append("aspectRatio", ratio.value);
+  form.append("resolution", resolution.value);
+
+  try {
+    const response = await fetch("/api/generate", { method: "POST", body: form });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Generation failed.");
+
+    data.scenes.forEach((url, i) => {
+      const box = document.createElement("div");
+      box.className = "scene";
+      box.innerHTML = `
+        <div class="scene-title">Scene ${i + 1}</div>
+        <video class="video" controls playsinline preload="metadata" src="${url}"></video>
+        <a class="download" href="${url}" target="_blank" rel="noopener">Open / Save Scene ${i + 1}</a>
+      `;
+      sceneList.appendChild(box);
+      box.querySelector("video").style.display = "block";
+    });
+
+    results.style.display = "block";
+    setStatus(`Done. Generated ${data.scenes.length} scene(s) in about ${data.elapsedSeconds}s.`, "success");
+  } catch (err) {
+    setStatus(err.message, "error");
+  } finally {
+    generate.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
